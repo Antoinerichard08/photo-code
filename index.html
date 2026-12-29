@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Photo avec code</title>
+<meta name="claude:search" content="Petite app pour prendre une photo, écrire un code dessus et enregistrer l'image. Le code se tape dans une étiquette blanche en bas à gauche de la photo, sur un fond bleu ciel avec un déclencheur rouge. Aussi appelée étiqueteuse de photos, appareil photo avec référence ou légende.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#7cc8ff" media="(prefers-color-scheme:light)">
+<meta name="theme-color" content="#0b3558" media="(prefers-color-scheme:dark)">
+<meta name="apple-mobile-web-app-title" content="Photo code">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icone-192.png">
+<link rel="apple-touch-icon" href="icone-180.png">
+<style>
+@font-face{font-family:"Atkinson Hyperlegible";font-weight:400;font-display:swap;src:url(atkinson-hyperlegible-latin-400-normal.woff2) format("woff2")}
+@font-face{font-family:"Atkinson Hyperlegible";font-weight:700;font-display:swap;src:url(atkinson-hyperlegible-latin-700-normal.woff2) format("woff2")}
+:root{color-scheme:light dark;--bg:light-dark(#7cc8ff,#0b3558);--ink:light-dark(#08192a,#f2f9ff);--btn:light-dark(#08192a,#f2f9ff);--btnink:light-dark(#fff,#08192a);--red:#f0381f}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Atkinson Hyperlegible",Arial,sans-serif;overflow-x:clip;display:flex;flex-direction:column}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:52px;padding:8px 16px;--claude-color:var(--ink);--claude-background:transparent}
+h1{margin:0;font-size:20px;line-height:1.1}
+main{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:4px 16px 20px}
+
+.print{position:relative;--h:max(200px,calc(100dvh - 290px));width:min(100%,calc(var(--h)*var(--r,.75)));border-radius:6px;overflow:hidden;box-shadow:0 2px 0 #0002,0 18px 40px -12px #04162a80}
+.film{position:relative;display:block;width:100%;aspect-ratio:var(--r,.75);padding:0;border:0;background:linear-gradient(160deg,#2c4a55,#142831 60%,#0d1b22);color:#e6f3f7;font:inherit;overflow:hidden}
+.film img,.film video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.film svg{position:absolute;inset:0;margin:auto;width:46%;max-width:190px}
+#code{position:absolute;left:var(--m,12px);bottom:var(--m,12px);max-width:calc(100% - 2*var(--m,12px));height:1.5em;padding:0 .35em;border:0;border-radius:.18em;background:#fff;color:#08192a;font:700 26px/1.5 "Atkinson Hyperlegible",Arial,sans-serif;caret-color:var(--red)}
+#code::placeholder{color:#52626f;opacity:1}
+#code:focus{outline:3px solid var(--red);outline-offset:0}
+
+.controls{width:100%;max-width:420px;min-height:150px;display:flex;flex-direction:column;align-items:center;gap:10px}
+button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+button:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+.shutter{width:84px;height:84px;border-radius:50%;border:6px solid #fff;background:var(--red);box-shadow:0 0 0 3px #08192a}
+.shutter:active{background:#c42a14}
+.main{width:100%;min-height:54px;border:0;border-radius:27px;background:var(--btn);color:var(--btnink);font-weight:700;font-size:18px}
+.main:disabled{opacity:.6;cursor:progress}
+.link{min-height:44px;padding:0 16px;border:0;background:none;text-decoration:underline;text-underline-offset:4px}
+#msg{margin:0;min-height:1.45em;text-align:center;overflow-wrap:anywhere}
+
+dialog{width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px);border:0;border-radius:10px;padding:16px;background:#fff;color:#08192a;text-align:center}
+dialog::backdrop{background:#04162acc}
+dialog img{display:block;margin:0 auto 12px;max-width:100%;max-height:60dvh;-webkit-touch-callout:default;-webkit-user-select:auto}
+dialog p{margin:0 0 12px}
+dialog .main{background:#08192a;color:#fff}
+</style>
+</head>
+<body>
+<header><h1>Photo avec code</h1><claude-share></claude-share><button class="link" id="install" type="button" hidden>Installer</button></header>
+
+<main>
+  <div class="print" id="print">
+    <button class="film" id="film" type="button" aria-label="Prendre la photo">
+      <svg id="glyph" viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4 26V4h22M94 4h22v22M116 94v22H94M26 116H4V94"/>
+        <path d="M28 46h15l6-10h22l6 10h15v38H28z"/><circle cx="60" cy="64" r="12"/>
+      </svg>
+      <video id="video" playsinline muted hidden></video>
+      <img id="img" alt="Votre photo" hidden>
+    </button>
+    <form id="form">
+      <input id="code" type="text" maxlength="40" placeholder="Ajouter un code" aria-label="Code à écrire sur la photo" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" hidden>
+    </form>
+  </div>
+
+  <p id="msg" role="status"></p>
+
+  <div class="controls">
+    <button class="shutter" id="shoot" type="button" aria-label="Prendre la photo"></button>
+    <button class="link" id="pick" type="button">Choisir une photo existante</button>
+    <button class="link" id="cancel" type="button" hidden>Annuler</button>
+    <button class="main" id="save" type="button" hidden>Enregistrer la photo</button>
+    <button class="link" id="retake" type="button" hidden>Reprendre la photo</button>
+    <button class="main" id="next" type="button" hidden>Nouvelle photo</button>
+    <button class="link" id="again" type="button" hidden>Enregistrer à nouveau</button>
+  </div>
+</main>
+
+<!-- capture ouvre directement l'appareil photo du téléphone -->
+<input id="fileCam" type="file" accept="image/*" capture="environment" hidden>
+<input id="fileLib" type="file" accept="image/*" hidden>
+
+<dialog id="manual" aria-labelledby="manualText">
+  <img id="manualImg" alt="Photo prête à enregistrer">
+  <p id="manualText"></p>
+  <button class="main" id="manualClose" type="button">Fermer</button>
+</dialog>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const film = $('film'), video = $('video'), img = $('img'), code = $('code'), msg = $('msg');
+const FONT = '"Atkinson Hyperlegible",Arial,sans-serif';
+const MAX_PIXELS = 16e6;            // au-delà, l'iPhone refuse de dessiner l'image
+// Étiquette du code, en part du petit côté de la photo : taille du texte et marge
+const TEXT = .075, MARGIN = .035;
+const isPhone = matchMedia('(pointer:coarse)').matches;
+const isApple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const pen = document.createElement('canvas').getContext('2d');
+
+let state = 'empty';                // empty | live | photo | saved
+let stream = null, photoUrl = null;
+
+// Dans Claude, l'enregistrement passe par « downloads » ; ailleurs, par le navigateur.
+const inClaude = !!window.claude?.use;
+const downloadsReady = inClaude ? window.claude.use('downloads').catch(() => null) : Promise.resolve(null);
+
+/* ---------- Affichage ---------- */
+const VISIBLE = {
+  empty: ['glyph', 'shoot', 'pick'],
+  live:  ['video', 'shoot', 'cancel'],
+  photo: ['img', 'code', 'save', 'retake'],
+  saved: ['img', 'code', 'next', 'again'],
+};
+function show(next, text = '') {
+  state = next;
+  for (const id of new Set(Object.values(VISIBLE).flat())) $(id).toggleAttribute('hidden', !VISIBLE[next].includes(id));
+  film.disabled = next === 'photo' || next === 'saved';
+  msg.textContent = text;
+}
+const setRatio = (w, h) => $('print').style.setProperty('--r', w / h);
+
+// Mesures de l'étiquette pour une photo de w × h : les mêmes à l'écran et dans le fichier
+function label(text, w, h, minSize = 0) {
+  const side = Math.min(w, h), m = side * MARGIN;
+  pen.font = `700 100px ${FONT}`;
+  const em = pen.measureText(text).width / 100 + .7;      // .7 = marges intérieures
+  const size = Math.max(minSize, Math.min(side * TEXT, (w - 2 * m) / em));
+  return { m, size, width: size * em, height: size * 1.5 };
+}
+function sizeCode() {
+  // 16 px minimum à l'écran : en dessous, l'iPhone zoome quand on tape
+  const l = label(code.value || code.placeholder, film.clientWidth, film.clientHeight, 16);
+  $('print').style.setProperty('--m', l.m + 'px');
+  code.style.fontSize = l.size + 'px';
+  code.style.width = Math.ceil(l.width) + 3 + 'px';
+}
+
+/* ---------- Prise de vue ---------- */
+async function shoot() {
+  if (state === 'live') return capture();
+  if (isPhone || !navigator.mediaDevices?.getUserMedia) return $('fileCam').click();
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } } });
+    video.srcObject = stream;
+    await video.play();
+    setRatio(video.videoWidth, video.videoHeight);
+    show('live');
+  } catch (e) {
+    stopCamera();
+    const text = e.name === 'NotFoundError' ? 'Aucune caméra trouvée. Choisissez une photo existante.'
+      : 'La caméra n’est pas accessible ici. Autorisez-la, ou choisissez une photo existante.';
+    if (photoUrl) msg.textContent = text; else show('empty', text);
+  }
+}
+function stopCamera() {
+  stream?.getTracks().forEach(t => t.stop());
+  stream = null;
+  video.srcObject = null;
+}
+function capture() {
+  const c = document.createElement('canvas');
+  c.width = video.videoWidth; c.height = video.videoHeight;
+  c.getContext('2d').drawImage(video, 0, 0);
+  stopCamera();
+  c.toBlob(usePhoto, 'image/jpeg', .95);
+}
+function cancelLive() {
+  stopCamera();
+  if (photoUrl) { setRatio(img.naturalWidth, img.naturalHeight); show('photo'); } else reset();
+}
+async function usePhoto(blob) {
+  if (!blob) return;
+  const url = URL.createObjectURL(blob), test = new Image();
+  test.src = url;
+  try { await test.decode(); }
+  catch {
+    URL.revokeObjectURL(url);
+    const text = 'Cette image ne peut pas être lue. Essayez avec une autre photo.';
+    if (photoUrl) msg.textContent = text; else show('empty', text);
+    return;
+  }
+  if (photoUrl) URL.revokeObjectURL(photoUrl);
+  photoUrl = img.src = url;
+  await img.decode().catch(() => {});
+  if (state === 'saved') code.value = '';
+  setRatio(img.naturalWidth, img.naturalHeight);
+  show('photo');
+  sizeCode();
+  if (!isPhone) code.focus();
+}
+function reset() {
+  if (photoUrl) URL.revokeObjectURL(photoUrl);
+  photoUrl = null;
+  img.removeAttribute('src');
+  code.value = '';
+  $('print').style.removeProperty('--r');
+  show('empty');
+}
+
+/* ---------- Enregistrement ---------- */
+function fileName(text) {
+  const clean = text.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').replace(/^[.\s]+|[.\s]+$/g, '');
+  if (clean) return clean + '.jpg';
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  return `photo-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.jpg`;
+}
+async function render(text) {
+  if (text) await document.fonts?.load(`700 100px ${FONT}`, text).catch(() => {});
+  const nw = img.naturalWidth, nh = img.naturalHeight;
+  const k = Math.min(1, Math.sqrt(MAX_PIXELS / (nw * nh)));
+  const w = Math.round(nw * k), h = Math.round(nh * k);
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, w, h);
+  g.drawImage(img, 0, 0, w, h);
+  if (text) {
+    const l = label(text, w, h), top = h - l.m - l.height;
+    g.fillStyle = '#fff';
+    g.beginPath();
+    if (g.roundRect) g.roundRect(l.m, top, l.width, l.height, l.size * .18); else g.rect(l.m, top, l.width, l.height);
+    g.fill();
+    g.fillStyle = '#08192a';
+    g.font = `700 ${l.size}px ${FONT}`;
+    g.textBaseline = 'middle';
+    g.fillText(text, l.m + l.size * .35, top + l.height * .53);
+  }
+  return new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error('toBlob')), 'image/jpeg', .92));
+}
+// Dernier recours : afficher l'image finale pour l'enregistrer à la main
+function saveByHand(blob) {
+  $('manualImg').src = URL.createObjectURL(blob);
+  $('manualText').textContent = isPhone
+    ? 'Appuyez longuement sur l’image, puis choisissez « Enregistrer l’image ». Si rien ne s’affiche, ouvrez cette page dans votre navigateur.'
+    : 'Faites un clic droit sur l’image, puis « Enregistrer l’image sous ».';
+  $('manual').showModal();
+}
+async function save() {
+  const text = code.value.trim(), name = fileName(text), back = state;
+  const buttons = [$('save'), $('again'), $('retake'), $('next')];
+  buttons.forEach(b => b.disabled = true);
+  code.readOnly = true;
+  msg.textContent = 'Enregistrement…';
+  try {
+    const blob = await render(text);
+    if (inClaude) {
+      const downloads = await Promise.race([downloadsReady, new Promise(r => setTimeout(r, 6000, null))]);
+      if (!downloads) { show(back); return saveByHand(blob); }
+      try { await downloads.save({ filename: name, data: blob }); }
+      catch (e) {
+        if (e?.code === 'declined') return show(back, 'Photo non enregistrée.');
+        if (e?.code === 'rate_limited') return show(back, 'Une demande est déjà en cours. Réessayez dans un instant.');
+        show(back);
+        return saveByHand(blob);
+      }
+    } else {
+      const file = new File([blob], name, { type: 'image/jpeg' });
+      if (isApple && navigator.canShare?.({ files: [file] })) {
+        // Sur iPhone, c'est la feuille de partage qui met l'image dans Photos (« Enregistrer l'image »).
+        // Sur Android, un téléchargement normal suffit : la galerie le trouve toute seule.
+        try { await navigator.share({ files: [file] }); }
+        catch (e) {
+          if (e.name === 'AbortError') return show(back, 'Photo non enregistrée.');
+          show(back);
+          return saveByHand(blob);
+        }
+      } else {
+        const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name });
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      }
+    }
+    show('saved', `Photo enregistrée : ${name}`);
+  } catch {
+    show(back, 'L’enregistrement a échoué. Réessayez.');
+  } finally {
+    buttons.forEach(b => b.disabled = false);
+    code.readOnly = false;
+  }
+}
+
+/* ---------- Événements ---------- */
+$('shoot').onclick = film.onclick = shoot;
+$('retake').onclick = shoot;
+$('cancel').onclick = cancelLive;
+$('pick').onclick = () => $('fileLib').click();
+$('save').onclick = $('again').onclick = save;
+$('next').onclick = reset;
+for (const id of ['fileCam', 'fileLib']) $(id).onchange = e => { const f = e.target.files[0]; e.target.value = ''; usePhoto(f); };
+$('form').onsubmit = e => { e.preventDefault(); code.blur(); };
+code.oninput = () => { sizeCode(); if (state === 'saved') show('photo'); };
+$('manualClose').onclick = () => $('manual').close();
+$('manual').onclose = () => { URL.revokeObjectURL($('manualImg').src); $('manualImg').removeAttribute('src'); };
+addEventListener('resize', sizeCode);
+document.fonts?.ready.then(sizeCode);
+addEventListener('pagehide', stopCamera);
+
+/* ---------- Icône sur le téléphone ---------- */
+if (!inClaude) {
+  navigator.serviceWorker?.register('sw.js').catch(() => {});
+  const installed = matchMedia('(display-mode:standalone)').matches || navigator.standalone;
+  let prompt = null;
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); prompt = e; $('install').hidden = false; });
+  addEventListener('appinstalled', () => { $('install').hidden = true; });
+  if (isApple && !installed) $('install').hidden = false;
+  $('install').onclick = async () => {
+    if (prompt) { prompt.prompt(); await prompt.userChoice; prompt = null; $('install').hidden = true; }
+    else msg.textContent = 'Touchez le bouton Partager de Safari, puis « Sur l’écran d’accueil ».';
+  };
+}
+
+// Garde le code tapé si la page se met à jour
+window.claude?.hot?.snapshot(() => ({ code: code.value }));
+window.claude?.hot?.ready?.(d => { if (d?.code && !code.value) { code.value = d.code; sizeCode(); } });
+
+show('empty');
+}
+</script>
+</body>
+</html>
