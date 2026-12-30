@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Photo avec code</title>
-<meta name="claude:search" content="Petite app pour prendre une photo, écrire un code dessus et enregistrer l'image. Le code se tape dans une étiquette blanche en bas à gauche de la photo, sur un fond bleu ciel avec un déclencheur rouge. Aussi appelée étiqueteuse de photos, appareil photo avec référence ou légende.">
+<meta name="claude:search" content="Petite app pour prendre une photo, écrire un code dessus et enregistrer l'image. Le code se tape en bas à gauche de la photo, en blanc cerné de noir, avec la date et l'heure en dessous, sur un fond bleu ciel avec un déclencheur rouge. Aussi appelée étiqueteuse de photos, appareil photo avec référence ou légende.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#7cc8ff" media="(prefers-color-scheme:light)">
 <meta name="theme-color" content="#0b3558" media="(prefers-color-scheme:dark)">
@@ -28,9 +28,14 @@ main{flex:1;display:flex;flex-direction:column;align-items:center;justify-conten
 .film{position:relative;display:block;width:100%;aspect-ratio:var(--r,.75);padding:0;border:0;background:linear-gradient(160deg,#2c4a55,#142831 60%,#0d1b22);color:#e6f3f7;font:inherit;overflow:hidden}
 .film img,.film video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .film svg{position:absolute;inset:0;margin:auto;width:46%;max-width:190px}
-#code{position:absolute;left:var(--m,12px);bottom:var(--m,12px);max-width:calc(100% - 2*var(--m,12px));height:1.5em;padding:0 .35em;border:0;border-radius:.18em;background:#fff;color:#08192a;font:700 26px/1.5 "Atkinson Hyperlegible",Arial,sans-serif;caret-color:var(--red)}
-#code::placeholder{color:#52626f;opacity:1}
+/* Texte blanc cerné de noir, sans fond : lisible sur une photo claire ou sombre */
+.stamp{position:absolute;inset:auto var(--m,12px) var(--m,12px);display:flex;flex-direction:column;align-items:flex-start;pointer-events:none;color:#fff;font-weight:700;line-height:1.3;
+  text-shadow:.075em 0 #000,-.075em 0 #000,0 .075em #000,0 -.075em #000,.053em .053em #000,-.053em .053em #000,.053em -.053em #000,-.053em -.053em #000,0 0 .25em #000a}
+#code{pointer-events:auto;box-sizing:content-box;max-width:100%;height:1.3em;margin:-.2em;padding:.2em;border:0;border-radius:4px;background:none;color:inherit;font:inherit;font-size:26px;text-shadow:inherit;caret-color:var(--red)}
+#code::placeholder{color:#fff;opacity:1}
+#code:placeholder-shown{outline:2px dashed #fff;outline-offset:-2px;background:#0007;margin:0 0 6px -.2em}
 #code:focus{outline:3px solid var(--red);outline-offset:0}
+#date{white-space:nowrap}
 
 .controls{width:100%;max-width:420px;min-height:150px;display:flex;flex-direction:column;align-items:center;gap:10px}
 button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
@@ -62,8 +67,9 @@ dialog .main{background:#08192a;color:#fff}
       <video id="video" playsinline muted hidden></video>
       <img id="img" alt="Votre photo" hidden>
     </button>
-    <form id="form">
+    <form class="stamp" id="form">
       <input id="code" type="text" maxlength="40" placeholder="Ajouter un code" aria-label="Code à écrire sur la photo" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" enterkeyhint="done" hidden>
+      <time id="date" hidden></time>
     </form>
   </div>
 
@@ -96,14 +102,14 @@ const $ = id => document.getElementById(id);
 const film = $('film'), video = $('video'), img = $('img'), code = $('code'), msg = $('msg');
 const FONT = '"Atkinson Hyperlegible",Arial,sans-serif';
 const MAX_PIXELS = 16e6;            // au-delà, l'iPhone refuse de dessiner l'image
-// Étiquette du code, en part du petit côté de la photo : taille du texte et marge
-const TEXT = .075, MARGIN = .035;
+// Tailles en part du petit côté de la photo : code, date, marge. LINE et BASE : ligne de texte, en em
+const CODE = .085, DATE = .05, MARGIN = .04, LINE = 1.3, BASE = .32;
 const isPhone = matchMedia('(pointer:coarse)').matches;
 const isApple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const pen = document.createElement('canvas').getContext('2d');
 
 let state = 'empty';                // empty | live | photo | saved
-let stream = null, photoUrl = null;
+let stream = null, photoUrl = null, takenAt = null;
 
 // Dans Claude, l'enregistrement passe par « downloads » ; ailleurs, par le navigateur.
 const inClaude = !!window.claude?.use;
@@ -113,8 +119,8 @@ const downloadsReady = inClaude ? window.claude.use('downloads').catch(() => nul
 const VISIBLE = {
   empty: ['glyph', 'shoot', 'pick'],
   live:  ['video', 'shoot', 'cancel'],
-  photo: ['img', 'code', 'save', 'retake'],
-  saved: ['img', 'code', 'next', 'again'],
+  photo: ['img', 'code', 'date', 'save', 'retake'],
+  saved: ['img', 'code', 'date', 'next', 'again'],
 };
 function show(next, text = '') {
   state = next;
@@ -124,20 +130,49 @@ function show(next, text = '') {
 }
 const setRatio = (w, h) => $('print').style.setProperty('--r', w / h);
 
-// Mesures de l'étiquette pour une photo de w × h : les mêmes à l'écran et dans le fichier
-function label(text, w, h, minSize = 0) {
+// Mesures du texte pour une photo de w × h : les mêmes à l'écran et dans le fichier
+function measure(text, w, h, minCode = 0, minDate = 0) {
   const side = Math.min(w, h), m = side * MARGIN;
   pen.font = `700 100px ${FONT}`;
-  const em = pen.measureText(text).width / 100 + .7;      // .7 = marges intérieures
-  const size = Math.max(minSize, Math.min(side * TEXT, (w - 2 * m) / em));
-  return { m, size, width: size * em, height: size * 1.5 };
+  const em = pen.measureText(text).width / 100;
+  return { m, em, code: Math.max(minCode, Math.min(side * CODE, (w - 2 * m) / (em + .15))), date: Math.max(minDate, side * DATE) };
 }
 function sizeCode() {
   // 16 px minimum à l'écran : en dessous, l'iPhone zoome quand on tape
-  const l = label(code.value || code.placeholder, film.clientWidth, film.clientHeight, 16);
-  $('print').style.setProperty('--m', l.m + 'px');
-  code.style.fontSize = l.size + 'px';
-  code.style.width = Math.ceil(l.width) + 3 + 'px';
+  const t = measure(code.value || code.placeholder, film.clientWidth, film.clientHeight, 16, 12);
+  $('print').style.setProperty('--m', t.m + 'px');
+  code.style.fontSize = t.code + 'px';
+  code.style.width = Math.ceil(t.em * t.code) + 4 + 'px';
+  $('date').style.fontSize = t.date + 'px';
+}
+
+/* ---------- Date de la prise de vue ---------- */
+const two = n => String(n).padStart(2, '0');
+const dateText = d => `${two(d.getDate())}/${two(d.getMonth() + 1)}/${d.getFullYear()} ${two(d.getHours())}:${two(d.getMinutes())}`;
+// Date inscrite dans le JPEG par l'appareil photo (EXIF), ou null
+async function exifDate(file) {
+  try {
+    const v = new DataView(await file.slice(0, 262144).arrayBuffer());
+    if (v.getUint16(0) !== 0xFFD8) return null;
+    for (let p = 2; v.getUint8(p) === 0xFF && v.getUint16(p) !== 0xFFDA; p += 2 + v.getUint16(p + 2)) {
+      if (v.getUint16(p) !== 0xFFE1 || v.getUint32(p + 4) !== 0x45786966) continue;
+      const base = p + 10, le = v.getUint16(base) === 0x4949;
+      const find = (dir, tag) => {
+        for (let i = 0, n = v.getUint16(base + dir, le); i < n; i++) {
+          const e = base + dir + 2 + i * 12;
+          if (v.getUint16(e, le) === tag) return v.getUint32(e + 8, le);
+        }
+      };
+      const main = v.getUint32(base + 4, le), sub = find(main, 0x8769);
+      const at = (sub && find(sub, 0x9003)) || find(main, 0x0132);   // prise de vue, sinon date du fichier
+      if (!at) return null;
+      const text = String.fromCharCode(...new Uint8Array(v.buffer, base + at, 19));
+      const [, y, mo, d, h, mi, s] = text.match(/^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)$/).map(Number);
+      const date = new Date(y, mo - 1, d, h, mi, s);
+      return y > 1970 && !isNaN(date) ? date : null;
+    }
+  } catch {}
+  return null;
 }
 
 /* ---------- Prise de vue ---------- */
@@ -167,13 +202,14 @@ function capture() {
   c.width = video.videoWidth; c.height = video.videoHeight;
   c.getContext('2d').drawImage(video, 0, 0);
   stopCamera();
-  c.toBlob(usePhoto, 'image/jpeg', .95);
+  const now = new Date();
+  c.toBlob(b => usePhoto(b, now), 'image/jpeg', .95);
 }
 function cancelLive() {
   stopCamera();
   if (photoUrl) { setRatio(img.naturalWidth, img.naturalHeight); show('photo'); } else reset();
 }
-async function usePhoto(blob) {
+async function usePhoto(blob, date) {
   if (!blob) return;
   const url = URL.createObjectURL(blob), test = new Image();
   test.src = url;
@@ -186,6 +222,9 @@ async function usePhoto(blob) {
   }
   if (photoUrl) URL.revokeObjectURL(photoUrl);
   photoUrl = img.src = url;
+  takenAt = date;
+  $('date').textContent = dateText(date);
+  $('date').dateTime = dateText(date).replace(/(..)\/(..)\/(....) /, '$3-$2-$1T');
   await img.decode().catch(() => {});
   if (state === 'saved') code.value = '';
   setRatio(img.naturalWidth, img.naturalHeight);
@@ -206,11 +245,11 @@ function reset() {
 function fileName(text) {
   const clean = text.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').replace(/^[.\s]+|[.\s]+$/g, '');
   if (clean) return clean + '.jpg';
-  const d = new Date(), p = n => String(n).padStart(2, '0');
-  return `photo-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.jpg`;
+  const d = takenAt;
+  return `photo-${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}.jpg`;
 }
 async function render(text) {
-  if (text) await document.fonts?.load(`700 100px ${FONT}`, text).catch(() => {});
+  await document.fonts?.load(`700 100px ${FONT}`, text + '0').catch(() => {});
   const nw = img.naturalWidth, nh = img.naturalHeight;
   const k = Math.min(1, Math.sqrt(MAX_PIXELS / (nw * nh)));
   const w = Math.round(nw * k), h = Math.round(nh * k);
@@ -220,17 +259,21 @@ async function render(text) {
   g.fillStyle = '#fff';
   g.fillRect(0, 0, w, h);
   g.drawImage(img, 0, 0, w, h);
-  if (text) {
-    const l = label(text, w, h), top = h - l.m - l.height;
+  const t = measure(text, w, h);
+  const write = (line, size, y) => {
+    g.font = `700 ${size}px ${FONT}`;
+    g.lineJoin = 'round';
+    g.lineWidth = size * .15;
+    g.strokeStyle = '#000';
+    g.shadowColor = '#000a';
+    g.shadowBlur = size * .25;
+    g.strokeText(line, t.m, y);
+    g.shadowColor = 'transparent';
     g.fillStyle = '#fff';
-    g.beginPath();
-    if (g.roundRect) g.roundRect(l.m, top, l.width, l.height, l.size * .18); else g.rect(l.m, top, l.width, l.height);
-    g.fill();
-    g.fillStyle = '#08192a';
-    g.font = `700 ${l.size}px ${FONT}`;
-    g.textBaseline = 'middle';
-    g.fillText(text, l.m + l.size * .35, top + l.height * .53);
-  }
+    g.fillText(line, t.m, y);
+  };
+  write(dateText(takenAt), t.date, h - t.m - t.date * BASE);
+  if (text) write(text, t.code, h - t.m - t.date * LINE - t.code * BASE);
   return new Promise((ok, no) => c.toBlob(b => b ? ok(b) : no(new Error('toBlob')), 'image/jpeg', .92));
 }
 // Dernier recours : afficher l'image finale pour l'enregistrer à la main
@@ -292,7 +335,11 @@ $('cancel').onclick = cancelLive;
 $('pick').onclick = () => $('fileLib').click();
 $('save').onclick = $('again').onclick = save;
 $('next').onclick = reset;
-for (const id of ['fileCam', 'fileLib']) $(id).onchange = e => { const f = e.target.files[0]; e.target.value = ''; usePhoto(f); };
+for (const id of ['fileCam', 'fileLib']) $(id).onchange = async e => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (f) usePhoto(f, await exifDate(f) || new Date(f.lastModified || Date.now()));
+};
 $('form').onsubmit = e => { e.preventDefault(); code.blur(); };
 code.oninput = () => { sizeCode(); if (state === 'saved') show('photo'); };
 $('manualClose').onclick = () => $('manual').close();
@@ -303,7 +350,10 @@ addEventListener('pagehide', stopCamera);
 
 /* ---------- Icône sur le téléphone ---------- */
 if (!inClaude) {
-  navigator.serviceWorker?.register('sw.js').catch(() => {});
+  const sw = navigator.serviceWorker;
+  // Nouvelle version prête : on recharge, sauf si une photo est en cours
+  if (sw?.controller) sw.addEventListener('controllerchange', () => { if (state === 'empty') location.reload(); });
+  sw?.register('sw.js').catch(() => {});
   const installed = matchMedia('(display-mode:standalone)').matches || navigator.standalone;
   let prompt = null;
   addEventListener('beforeinstallprompt', e => { e.preventDefault(); prompt = e; $('install').hidden = false; });
